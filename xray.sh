@@ -7,6 +7,9 @@ set -e
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
+XINXI_CLI="/usr/local/bin/xinxi"
+NODE_INFO_FILE="/usr/local/etc/xray/node_info.txt"
+
 declare -A SUPPORTED_DISTROS=(
     ["ubuntu"]="22.04" ["debian"]="11" ["kali"]="2023"
     ["centos"]="9" ["almalinux"]="9" ["rocky"]="9"
@@ -93,6 +96,21 @@ install_dependencies() {
     esac
 }
 
+install_xinxi_command() {
+    cat > "$XINXI_CLI" <<'EOF'
+#!/bin/bash
+NODE_INFO_FILE="/usr/local/etc/xray/node_info.txt"
+
+if [[ -f "$NODE_INFO_FILE" ]]; then
+    cat "$NODE_INFO_FILE"
+else
+    echo "⚠️ 未找到已保存的节点信息，请先运行安装脚本生成节点配置。"
+    exit 1
+fi
+EOF
+    chmod +x "$XINXI_CLI"
+}
+
 download_xray_core() {
     systemctl stop xray >/dev/null 2>&1 || true
     rm -rf /var/log/xray/*
@@ -109,6 +127,7 @@ download_xray_core() {
     
     mv "$TMP_EXTRACT_DIR/xray" /usr/local/bin/xray
     chmod +x /usr/local/bin/xray
+    install_xinxi_command
     
     if [ -f "$TMP_EXTRACT_DIR/geoip.dat" ]; then
         mv "$TMP_EXTRACT_DIR/geoip.dat" /usr/local/share/xray/
@@ -122,7 +141,6 @@ download_xray_core() {
 
 setup_service_and_bbr() {
     local port="$1"
-    # 自建标准的 systemd 服务文件
     cat > /etc/systemd/system/xray.service <<EOF
 [Unit]
 Description=Xray Service
@@ -267,24 +285,31 @@ install_xray_reality() {
 }
 EOF
 
+    SHARE_LINK="vless://${UUID}@${SERVER_HOST_URL}:${XRAY_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=gateway.icloud.com&fp=chrome&pbk=${PUBLIC_KEY}&sid=${SHORT_ID}&type=tcp&headerType=none#Xray-Reality"
+
+    cat > "$NODE_INFO_FILE" <<EOF
+==========================================
+✅ Xray (VLESS-Reality) 安装并启动成功！
+==========================================
+IP 地址: $SERVER_IP
+端口: ${XRAY_PORT}
+UUID: $UUID
+Public Key: $PUBLIC_KEY
+Short ID: $SHORT_ID
+SNI: gateway.icloud.com
+==========================================
+节点分享链接:
+$SHARE_LINK
+==========================================
+💡 以后在终端输入 xinxi 即可随时查看以上节点信息
+==========================================
+EOF
+
     setup_service_and_bbr "$XRAY_PORT"
 
     if systemctl is-active --quiet xray; then
       echo ""
-      echo "=========================================="
-      echo "✅ Xray (VLESS-Reality) 安装并启动成功！"
-      echo "=========================================="
-      echo "IP 地址: $SERVER_IP"
-      echo "端口: ${XRAY_PORT}"
-      echo "UUID: $UUID"
-      echo "Public Key: $PUBLIC_KEY"
-      echo "Short ID: $SHORT_ID"
-      echo "SNI: gateway.icloud.com"
-      echo "=========================================="
-      SHARE_LINK="vless://${UUID}@${SERVER_HOST_URL}:${XRAY_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=gateway.icloud.com&fp=chrome&pbk=${PUBLIC_KEY}&sid=${SHORT_ID}&type=tcp&headerType=none#Xray-Reality"
-      echo "节点分享链接:"
-      echo "$SHARE_LINK"
-      echo "=========================================="
+      cat "$NODE_INFO_FILE"
     else
       echo "❌ 启动失败，请检查日志: journalctl -u xray -n 20 --no-pager"
     fi
@@ -388,25 +413,31 @@ install_xray_ws() {
 }
 EOF
 
+    WS_LINK="vless://${UUID}@${CF_DOMAIN}:443?encryption=none&security=tls&sni=${CF_DOMAIN}&fp=chrome&type=ws&host=${CF_DOMAIN}&path=$(echo "$WS_PATH" | sed 's|/|%2F|g')#Xray-CF-WS"
+
+    cat > "$NODE_INFO_FILE" <<EOF
+==========================================
+✅ Xray (VLESS+WS) 安装并启动成功！
+==========================================
+服务器 IP: $SERVER_IP
+监听端口: ${XRAY_PORT}
+自定义域名: $CF_DOMAIN
+UUID: $UUID
+WS 路径: $WS_PATH
+==========================================
+🌟 自动生成的 CDN-WS 节点链接:
+$WS_LINK
+==========================================
+👉 提示: 您可以直接把上面这行链接，粘贴到优选工具网页上的「快捷导入」输入框中，即可自动识别并批量生成优选 IP！
+💡 以后在终端输入 xinxi 即可随时查看以上节点信息
+==========================================
+EOF
+
     setup_service_and_bbr "$XRAY_PORT"
 
     if systemctl is-active --quiet xray; then
       echo ""
-      echo "=========================================="
-      echo "✅ Xray (VLESS+WS) 安装并启动成功！"
-      echo "=========================================="
-      echo "服务器 IP: $SERVER_IP"
-      echo "监听端口: ${XRAY_PORT}"
-      echo "自定义域名: $CF_DOMAIN"
-      echo "UUID: $UUID"
-      echo "WS 路径: $WS_PATH"
-      echo "=========================================="
-      WS_LINK="vless://${UUID}@${CF_DOMAIN}:443?encryption=none&security=tls&sni=${CF_DOMAIN}&fp=chrome&type=ws&host=${CF_DOMAIN}&path=$(echo "$WS_PATH" | sed 's|/|%2F|g')#Xray-CF-WS"
-      echo "🌟 自动生成的 CDN-WS 节点链接:"
-      echo "$WS_LINK"
-      echo "=========================================="
-      echo "👉 提示: 您可以直接把上面这行链接，粘贴到优选工具网页上的「快捷导入」输入框中，即可自动识别并批量生成优选 IP！"
-      echo "=========================================="
+      cat "$NODE_INFO_FILE"
     else
       echo "❌ 启动失败，请检查日志: journalctl -u xray -n 20 --no-pager"
     fi
@@ -420,6 +451,7 @@ uninstall_xray_module() {
     systemctl disable xray >/dev/null 2>&1 || true
 
     rm -rf /usr/local/bin/xray
+    rm -rf "$XINXI_CLI"
     rm -rf /usr/local/etc/xray
     rm -rf /var/log/xray
     rm -rf /usr/local/share/xray
@@ -472,6 +504,7 @@ echo " 0. 退出"
 echo "=========================================="
 
 read -rp "请输入选项 [0-4]: " CHOICE < /dev/tty
+CHOICE=$(printf '%s' "$CHOICE" | tr -d '[:space:]')
 
 case "$CHOICE" in
     1)
